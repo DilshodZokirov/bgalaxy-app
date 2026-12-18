@@ -18,7 +18,6 @@ export default function Register() {
   const [wantNews, setWantNews] = useState(false);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [registered, setRegistered] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -40,11 +39,13 @@ export default function Register() {
     setLoading(true);
     try {
       const full_name = `${firstName.trim()} ${lastName.trim()}`.trim();
-      await api.register({ full_name, email, password });
+      const res = await api.register({ full_name, email, password });
       // phone / wantNews — UI uchun; backend hali alohida maydon kutmaydi
       void phone;
       void wantNews;
-      setRegistered(true);
+      login(res);
+      const pendingInvite = getPendingInvite();
+      navigate(pendingInvite ? `/invite/${pendingInvite}` : "/dashboard");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -56,28 +57,6 @@ export default function Register() {
     login(res);
     const pendingInvite = getPendingInvite();
     navigate(pendingInvite ? `/invite/${pendingInvite}` : "/dashboard");
-  }
-
-  if (registered) {
-    return (
-      <AuthOrbitShell
-        title="Emailingizni tekshiring"
-        subtitle="Galaktikaga kirish uchun tasdiqlash havolasini bosing."
-        art="dome"
-        footer={
-          <p className="auth-gate-switch">
-            <Link to="/login">← Kirish sahifasiga o&apos;tish</Link>
-          </p>
-        }
-      >
-        <p className="auth-gate-success">
-          <strong>{email}</strong> manziliga tasdiqlash havolasi yuborildi.
-        </p>
-        <Link to="/login" className="auth-gate-cta-link">
-          <span className="auth-gate-cta">Kirish sahifasiga o&apos;tish</span>
-        </Link>
-      </AuthOrbitShell>
-    );
   }
 
   return (

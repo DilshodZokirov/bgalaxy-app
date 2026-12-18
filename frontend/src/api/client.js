@@ -64,11 +64,6 @@ export const api = {
   register: (data) => request("/auth/register", { method: "POST", body: data, auth: false }),
   login: (data) => request("/auth/login", { method: "POST", body: data, auth: false }),
   loginWithGoogle: (idToken) => request("/auth/google", { method: "POST", body: { id_token: idToken }, auth: false }),
-  resendVerification: (email) => request("/auth/resend-verification", { method: "POST", body: { email }, auth: false }),
-  verifyEmail: (token) => request(`/auth/verify-email/${token}`, { auth: false }),
-  forgotPassword: (email) => request("/auth/forgot-password", { method: "POST", body: { email }, auth: false }),
-  resetPassword: (token, newPassword) =>
-    request("/auth/reset-password", { method: "POST", body: { token, new_password: newPassword }, auth: false }),
   createCompany: (data) => request("/companies", { method: "POST", body: data }),
   updateCompany: (companyId, data) =>
     request(`/companies/${companyId}`, { method: "PATCH", body: data }),
