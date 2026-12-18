@@ -7,12 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.config import settings
-from app.core.mail import (
-    send_password_changed_email,
-    send_password_reset_email,
-    send_pin_reset_email,
-    send_verification_email,
-)
+from app.core.mail import send_pin_reset_email
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.database import get_db
 from app.models.user import User
@@ -21,12 +16,9 @@ from app.schemas.auth import (
     BootstrapOut,
     ChangePasswordRequest,
     ChangePinRequest,
-    ForgotPasswordRequest,
     GoogleLogin,
     MessageOut,
     NavFlagsOut,
-    ResendVerificationRequest,
-    ResetPasswordRequest,
     ResetPinRequest,
     SetPinRequest,
     TokenOut,
@@ -41,13 +33,9 @@ from app.services.permissions import get_permissions
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _send_verification(background_tasks: BackgroundTasks, user: User) -> None:
-    verify_link = f"{settings.frontend_url}/verify-email/{user.verification_token}"
-    background_tasks.add_task(send_verification_email, user.email, user.full_name, verify_link)
 
-
-@router.post("/register", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
-async def register(payload: UserRegister, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
+@router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
+async def register(payload: UserRegister, db: AsyncSession = Depends(get_db)):
     existing = await db.execute(select(User).where(User.email == payload.email))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -56,19 +44,15 @@ async def register(payload: UserRegister, background_tasks: BackgroundTasks, db:
         email=payload.email,
         hashed_password=hash_password(payload.password),
         full_name=payload.full_name,
-        email_verified=False,
-        verification_token=uuid.uuid4().hex,
+        email_verified=True,
+        verification_token=None,
     )
     db.add(user)
     await db.commit()
     await db.refresh(user)
 
-    _send_verification(background_tasks, user)
-
-    return MessageOut(
-        message="Ro'yxatdan o'tish muvaffaqiyatli! Emailingizga tasdiqlash havolasi yuborildi — "
-        "havolani bosgach, tizimga kira olasiz."
-    )
+    token = create_access_token(subject=str(user.id))
+    return TokenOut(access_token=token, user=user)
 
 
 @router.post("/login", response_model=TokenOut)
@@ -84,11 +68,6 @@ async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
         )
     if not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    if not user.email_verified:
-        raise HTTPException(
-            status_code=403,
-            detail="Iltimos, avval emailingizni tasdiqlang — pochtangizga yuborilgan havolani bosing.",
-        )
 
     token = create_access_token(subject=str(user.id))
     return TokenOut(access_token=token, user=user)
@@ -142,98 +121,16 @@ async def google_login(payload: GoogleLogin, db: AsyncSession = Depends(get_db))
     return TokenOut(access_token=token, user=user)
 
 
-@router.get("/verify-email/{token}")
-async def verify_email(token: str, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(User).where(User.verification_token == token))
-    user = result.scalar_one_or_none()
-    if user is None:
-        raise HTTPException(status_code=404, detail="Tasdiqlash havolasi noto'g'ri yoki eskirgan")
-
-    user.email_verified = True
-    user.verification_token = None
-    await db.commit()
-    return {"verified": True}
-
-
-@router.post("/resend-verification", status_code=204)
-async def resend_verification(
-    payload: ResendVerificationRequest,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-):
-    """Public by design — an unverified user has no token yet, so this can't
-    require auth. Silently no-ops for unknown/already-verified emails so it
-    can't be used to probe which addresses are registered."""
-    result = await db.execute(select(User).where(User.email == payload.email))
-    user = result.scalar_one_or_none()
-    if user is None or user.email_verified:
-        return
-    user.verification_token = uuid.uuid4().hex
-    await db.commit()
-    _send_verification(background_tasks, user)
-
-
-@router.post("/forgot-password", status_code=204)
-async def forgot_password(
-    payload: ForgotPasswordRequest,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-):
-    """Public — always no-ops silently for unknown emails so this can't be
-    used to probe which addresses are registered. Google-only accounts (no
-    password yet) ARE allowed through here — this doubles as the way to set
-    a first password for them, useful while Google sign-in is unreliable."""
-    result = await db.execute(select(User).where(User.email == payload.email))
-    user = result.scalar_one_or_none()
-    if user is None:
-        return
-
-    user.reset_token = uuid.uuid4().hex
-    user.reset_token_expires = datetime.now(timezone.utc) + timedelta(hours=1)
-    await db.commit()
-
-    reset_link = f"{settings.frontend_url}/reset-password/{user.reset_token}"
-    background_tasks.add_task(send_password_reset_email, user.email, user.full_name, reset_link)
-
-
-@router.post("/reset-password", response_model=MessageOut)
-async def reset_password(
-    payload: ResetPasswordRequest,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(select(User).where(User.reset_token == payload.token))
-    user = result.scalar_one_or_none()
-    if user is None or user.reset_token_expires is None:
-        raise HTTPException(status_code=400, detail="Havola noto'g'ri yoki eskirgan")
-
-    expires = user.reset_token_expires
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
-    if expires < datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="Havola muddati o'tgan — qaytadan so'rov yuboring")
-
-    user.hashed_password = hash_password(payload.new_password)
-    user.reset_token = None
-    user.reset_token_expires = None
-    await db.commit()
-
-    background_tasks.add_task(send_password_changed_email, user.email, user.full_name)
-
-    return MessageOut(message="Parolingiz muvaffaqiyatli almashtirildi — endi kira olasiz.")
-
-
 @router.post("/change-password", response_model=MessageOut)
 async def change_password(
     payload: ChangePasswordRequest,
-    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not current_user.hashed_password:
         raise HTTPException(
             status_code=400,
-            detail="Bu hisobda hali parol o'rnatilmagan — 'Parolni tiklash' orqali birinchi parolingizni o'rnating.",
+            detail="Bu hisobda hali parol o'rnatilmagan — Google orqali kirishdan foydalaning yoki administratorga murojaat qiling.",
         )
     if not verify_password(payload.old_password, current_user.hashed_password):
         raise HTTPException(status_code=401, detail="Eski parol noto'g'ri")
@@ -242,8 +139,6 @@ async def change_password(
 
     current_user.hashed_password = hash_password(payload.new_password)
     await db.commit()
-
-    background_tasks.add_task(send_password_changed_email, current_user.email, current_user.full_name)
 
     return MessageOut(message="Parolingiz muvaffaqiyatli almashtirildi.")
 
