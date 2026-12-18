@@ -17,6 +17,25 @@ let cache = {
 
 const CACHE_TTL_MS = 60_000;
 
+// Sahifalar keshni to'g'ridan-to'g'ri yangilaganda (masalan, yangi kompaniya
+// yaratilganda) BootstrapProvider ham yangi ma'lumotni olishi uchun obunachilar.
+const listeners = new Set();
+
+function notifyBootstrapListeners(data) {
+  listeners.forEach((fn) => {
+    try {
+      fn(data);
+    } catch {
+      // ignore
+    }
+  });
+}
+
+export function subscribeBootstrap(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export function getActiveCompanyId() {
   return localStorage.getItem(ACTIVE_KEY);
 }
@@ -81,6 +100,7 @@ export async function fetchBootstrap({ force = false, activeCompanyId = null } =
       cache.data = applyBootstrapSideEffects(data);
       cache.at = Date.now();
       cache.promise = null;
+      notifyBootstrapListeners(cache.data);
       return cache.data;
     })
     .catch((err) => {
@@ -136,6 +156,10 @@ export function BootstrapProvider({ children, enabled = true }) {
     }
     refresh();
   }, [enabled, refresh]);
+
+  // Boshqa joyda (masalan, Kompaniyalar sahifasida) kesh yangilansa,
+  // shu yerdagi holat ham yangilanadi — Bosh sahifa yangi kompaniyani ko'radi.
+  useEffect(() => subscribeBootstrap((next) => setData(next)), []);
 
   const companies = data?.companies || [];
   const company = useMemo(() => {
