@@ -161,6 +161,24 @@ export function BootstrapProvider({ children, enabled = true }) {
   // shu yerdagi holat ham yangilanadi — Bosh sahifa yangi kompaniyani ko'radi.
   useEffect(() => subscribeBootstrap((next) => setData(next)), []);
 
+  // Avto-yangilash: har daqiqada va oynaga qaytilganda ma'lumot jimgina
+  // yangilanadi (kesh hali yangi bo'lsa, serverga so'rov yuborilmaydi).
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const tick = () => {
+      if (document.visibilityState !== "visible" || !getToken()) return;
+      fetchBootstrap().catch(() => {});
+    };
+    const timer = setInterval(tick, CACHE_TTL_MS);
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [enabled]);
+
   const companies = data?.companies || [];
   const company = useMemo(() => {
     if (!companies.length) return null;
