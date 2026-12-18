@@ -12,16 +12,12 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [needsVerify, setNeedsVerify] = useState(false);
-  const [resendSent, setResendSent] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError(null);
-    setNeedsVerify(false);
-    setResendSent(false);
     setLoading(true);
     try {
       const res = await api.login({ email, password });
@@ -30,20 +26,11 @@ export default function Login() {
       navigate(pendingInvite ? `/invite/${pendingInvite}` : "/dashboard");
     } catch (err) {
       setError(err.message);
-      if (err.message?.includes("tasdiqlang")) setNeedsVerify(true);
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleResend() {
-    try {
-      await api.resendVerification(email);
-      setResendSent(true);
-    } catch {
-      // ignore
-    }
-  }
 
   function handleGoogleSuccess(res) {
     login(res);
@@ -84,22 +71,8 @@ export default function Login() {
           required
         />
 
-        <p className="auth-gate-forgot">
-          <Link to="/forgot-password">Parolni unutdingizmi?</Link>
-        </p>
 
         {error && <p className="error auth-gate-error">{error}</p>}
-        {needsVerify && (
-          <p className="auth-verify-row">
-            {resendSent ? (
-              <span className="settings-success">✓ Tasdiqlash havolasi qayta yuborildi!</span>
-            ) : (
-              <button type="button" className="secondary auth-resend" onClick={handleResend}>
-                Tasdiqlash havolasini qayta yuborish
-              </button>
-            )}
-          </p>
-        )}
 
         <button type="submit" className="auth-gate-cta" disabled={loading}>
           {loading ? "Kirilmoqda..." : "Kirish"}
