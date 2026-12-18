@@ -22,13 +22,10 @@ import GroupMeeting from "./pages/GroupMeeting";
 import MeetingsHub from "./pages/MeetingsHub";
 import PartnerCall from "./pages/PartnerCall";
 import Tasks from "./pages/Tasks";
-import VerifyEmail from "./pages/VerifyEmail";
 import DeveloperPanel from "./pages/DeveloperPanel";
 import Analytics from "./pages/Analytics";
 import Warehouse from "./pages/Warehouse";
 import Marketplace from "./pages/Marketplace";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
 import ResetPin from "./pages/ResetPin";
 import GalaxyDemo from "./pages/GalaxyDemo";
 
@@ -52,9 +49,6 @@ export default function App() {
         <Route path="/galaxy-demo" element={<GalaxyDemo />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/verify-email/:token" element={<VerifyEmail />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password/:token" element={<ResetPassword />} />
         <Route path="/reset-pin/:token" element={<ResetPin />} />
         <Route
           path="/dashboard"
